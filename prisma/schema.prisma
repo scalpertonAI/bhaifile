@@ -14,16 +14,18 @@ model User {
   email         String?   @unique
   emailVerified DateTime?
   image         String?
+  products      Product[] // 1-to-many: a user has many products
 
   // BhaiFile-specific
-  handle        String?   @unique
-  upiId         String?
-  gstin         String?
+  handle String? @unique
+  upiId  String?
+  gstin  String?
 
-  accounts      Account[]
-  sessions      Session[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  accounts  Account[]
+  sessions  Session[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  Order     Order[]
 }
 
 model Account {
@@ -40,7 +42,7 @@ model Account {
   id_token          String? @db.Text
   session_state     String?
 
-  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
 }
@@ -51,7 +53,7 @@ model Session {
   userId       String
   expires      DateTime
 
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model VerificationToken {
@@ -60,4 +62,58 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  pricePaise  Int // e.g., ₹99 = 9900 paise? NO → ₹99 = 9900 paise is wrong. Use ₹99 = 9900? We'll use ₹99 = 9900 paise later if needed. For now ₹99 = 9900 paise is 99*100 => 9900. (We'll charge paise.)
+  slug        String   @unique
+  fileKey     String // path in Supabase bucket (e.g., products/userId/abc.pdf)
+  fileName    String
+  // relation to User
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      String   @default("DRAFT") // DRAFT | ACTIVE
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  Order       Order[]
+
+  @@index([userId])
+}
+
+model Order {
+  id                String   @id @default(cuid())
+  productId         String
+  sellerId          String // userId of the creator (seller)
+  buyerEmail        String?
+  amountPaise       Int
+  status            String   @default("INITIATED") // INITIATED | PAID | FAILED | REFUNDED
+  razorpayOrderId   String?  @unique
+  razorpayPaymentId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  seller        User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  downloadLinks DownloadLink[]
+
+  @@index([productId])
+  @@index([sellerId])
+  @@index([status])
+}
+
+model DownloadLink {
+  id           String    @id @default(cuid())
+  orderId      String
+  signedUrl    String? // we can regenerate on demand
+  expiresAt    DateTime?
+  maxDownloads Int       @default(3)
+  used         Int       @default(0)
+  createdAt    DateTime  @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }
